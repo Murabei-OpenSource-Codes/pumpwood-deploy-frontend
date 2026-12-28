@@ -1,10 +1,8 @@
 # pumpwood-deploy-frontend
 
-Satellite deploy package for the **Pumpwood Frontend** (React) microservice
-on Kubernetes. It generates manifests for the frontend secrets and the
-``pumpwood-frontend-react`` Deployment/Service — then hands them to
-[`pumpwood-deploy`](https://github.com/Murabei-OpenSource-Codes/pumpwood-deploy)
-for apply.
+Satellite deploy package for **Pumpwood Frontend** containers on Kubernetes.
+It renders Secret and Deployment/Service manifests and applies them through
+[`pumpwood-deploy`](https://github.com/Murabei-OpenSource-Codes/pumpwood-deploy).
 
 Developed by [Murabei Data Science](https://murabei.com). BSD-3-Clause.
 
@@ -18,16 +16,44 @@ Developed by [Murabei Data Science](https://murabei.com). BSD-3-Clause.
 
 ---
 
+## Objective and motivation
+
+This library turns deploy-script parameters into Kubernetes YAML for Pumpwood
+UI images. Operators register one shared frontend microservice secret, then
+add one or more frontends (image tag, public API URL, route path) without
+forking manifest templates.
+
+### Why this exists
+
+Pumpwood frontends were bundled inside the monolithic ``pumpwood-deploy``
+tree. Extracting them keeps image tags and routes configurable per project
+while reusing the same orchestrator, Kong proxy, and auth stack.
+
+### How it is used
+
+A deploy project constructs ``DeployPumpWood``, registers
+``PumpwoodFrontEndSecret`` once, then registers each
+``PumpwoodFrontEndMicroservice``. Generated files are applied with the same
+flow as other Pumpwood microservice packages.
+
+### Scope
+
+Owned: frontend Secret template, Jinja Deployment/Service, Python deploy
+classes. Out of scope: ingress, auth, API gateway (separate deploy packages).
+
+---
+
 ## What it deploys
 
-| Manifest | Kubernetes resources |
-|----------|----------------------|
-| `pumpwood_frontend__secrets` | Secret `pumpwood-frontend-react` |
-| `pumpwood_frontend__deploy` | Deployment + Service `pumpwood-frontend-react` |
+| Class | Manifest name | Kubernetes resources |
+|-------|---------------|----------------------|
+| ``PumpwoodFrontEndSecret`` | ``pumpwood_frontend__secrets`` | Secret ``pumpwood-frontend-react`` (shared) |
+| ``PumpwoodFrontEndMicroservice`` | ``pumpwood_frontend__deploy`` | Deployment + Service ``pumpwood-frontend-{frontend_name}`` |
 
-The React app is the main Pumpwood UI. It uses the public gateway URL for
-browser API calls and registers with the platform via the
-``microservice--frontend`` service user.
+Default ``frontend_name="react"`` matches the historical
+``pumpwood-frontend-react`` image and resource names. Every pod receives
+``FRONTEND_NAME``, ``FRONTEND_ROUTE``, gateway URLs, and
+``MICROSERVICE_PASSWORD`` from the shared Secret.
 
 ```mermaid
 flowchart LR
@@ -40,7 +66,7 @@ flowchart LR
     end
     subgraph cluster [Cluster]
         S[pumpwood-frontend-react Secret]
-        APP[pumpwood-frontend-react]
+        APP["pumpwood-frontend-{frontend_name}"]
         LB[load-balancer / Kong]
     end
     SEC --> B
@@ -78,7 +104,7 @@ No Postgres or storage ConfigMap is required for the frontend pod.
 pip install pumpwood-deploy-frontend
 ```
 
-Requires `pumpwood-deploy`.
+Requires ``pumpwood-deploy`` and ``jinja2`` (declared as package dependencies).
 
 ---
 
@@ -116,6 +142,8 @@ deploy.add_microservice(
         version=os.getenv("PUMPWOOD_FRONTEND"),
         gateway_public_ip="https://pumpwood.example.com",
         repository="my-registry.example.com",
+        frontend_name="react",
+        frontend_route="/gui/main/",
         debug="FALSE",
     ))
 
@@ -123,7 +151,7 @@ deploy.create_deploy_files()
 deploy.deploy_microservices()
 ```
 
-### Environment variables
+### Deploy-time environment variables
 
 ```bash
 PUMPWOOD_FRONTEND=2.1.0
@@ -136,26 +164,38 @@ apply` produces no changes — safe for rolling image updates.
 
 ## Configuration reference
 
-### Required
-
-| Parameter | Description |
-|-----------|-------------|
-| `version` | Image tag for `pumpwood-frontend-react` |
-| `gateway_public_ip` | Public URL or IP for `NEXT_PUBLIC_APP_API_URL` |
-
-### Optional
+### ``PumpwoodFrontEndSecret``
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `microservice_password` | `microservice--frontend` | Service user password |
-| `debug` | `FALSE` | Debug flag (`TRUE` / `FALSE`) |
-| `repository` | GCR default | Docker registry |
+| ``microservice_password`` | ``microservice--frontend`` | Password for the ``microservice--frontend`` service user (stored base64 in the Secret). |
+
+### ``PumpwoodFrontEndMicroservice`` — required
+
+| Parameter | Description |
+|-----------|-------------|
+| ``version`` | Image tag for ``pumpwood-frontend-{frontend_name}`` |
+| ``gateway_public_ip`` | Public URL or IP for ``NEXT_PUBLIC_APP_API_URL`` |
+
+### ``PumpwoodFrontEndMicroservice`` — optional
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| ``frontend_name`` | ``react`` | Suffix for image and Kubernetes resource names |
+| ``frontend_route`` | ``/gui/main/`` | Base path injected as ``FRONTEND_ROUTE`` |
+| ``env_vars`` | ``{}`` | Extra container environment variables |
+| ``debug`` | ``FALSE`` | Debug flag (``TRUE`` / ``FALSE``) |
+| ``repository`` | GCR default | Docker registry hosting frontend images |
+
+Register multiple ``PumpwoodFrontEndMicroservice`` instances with different
+``frontend_name`` / ``frontend_route`` values; use a single
+``PumpwoodFrontEndSecret``.
 
 ---
 
 ## Migration note
 
-Older deploy scripts imported from the monolithic package:
+**Imports** — monolithic package to satellite:
 
 ```python
 # Before
@@ -166,6 +206,10 @@ from pumpwood_deploy.microservices.frontend.deploy import (
 from pumpwood_deploy_frontend import (
     PumpwoodFrontEndMicroservice, PumpwoodFrontEndSecret)
 ```
+
+**Secrets (0.0.2+)** — stop passing ``microservice_password`` into
+``PumpwoodFrontEndMicroservice``. Register ``PumpwoodFrontEndSecret`` once,
+then add each frontend microservice as in the quick start.
 
 ---
 
