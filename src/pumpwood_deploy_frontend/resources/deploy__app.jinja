@@ -1,18 +1,20 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: pumpwood-frontend-react
+  name: pumpwood-frontend-{{ frontend_name }}
 spec:
   replicas: 1
   selector:
     matchLabels:
       type: frontend
       function: pumpwood-default
+      frontend-name: {{ frontend_name }}
   template:
     metadata:
       labels:
         type: frontend
         function: pumpwood-default
+        frontend-name: {{ frontend_name }}
     spec:
       imagePullSecrets:
         - name: dockercfg
@@ -26,18 +28,28 @@ spec:
                 values:
                 - system
       containers:
-      - name: pumpwood-frontend-react
-        image: {repository}/pumpwood-frontend-react:{version}
+      - name: pumpwood-frontend-{{ frontend_name }}
+        image: {{ repository }}/pumpwood-frontend-{{ frontend_name }}:{{ version }}
         imagePullPolicy: IfNotPresent
         env:
         - name: NEXT_PUBLIC_APP_API_URL
-          value: '{gateway_public_ip}'
+          value: '{{ gateway_public_ip }}'
         - name: API_URL
           value: http://load-balancer:8000/rest
         - name: DEBUG
-          value: '{debug}'
-
-        # Microservice
+          value: '{{ debug }}'
+        - name: FRONTEND_NAME
+          value: '{{ frontend_name }}'
+        - name: FRONTEND_ROUTE
+          value: '{{ frontend_route }}'
+{% if env_vars %}
+        # Extra environment variables
+{% for name, value in env_vars.items() %}
+        - name: {{ name }}
+          value: '{{ value | replace("'", "''") }}'
+{% endfor %}
+{% endif %}
+        # Microservice (shared secret for all frontend deploys)
         - name: MICROSERVICE_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -50,10 +62,11 @@ spec:
 apiVersion : "v1"
 kind: Service
 metadata:
-  name: pumpwood-frontend-react
+  name: pumpwood-frontend-{{ frontend_name }}
   labels:
     type: frontend
     function: pumpwood-default
+    frontend-name: {{ frontend_name }}
 spec:
   type: ClusterIP
   ports:
@@ -62,3 +75,4 @@ spec:
   selector:
     type: frontend
     function: pumpwood-default
+    frontend-name: {{ frontend_name }}

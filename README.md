@@ -32,6 +32,7 @@ browser API calls and registers with the platform via the
 ```mermaid
 flowchart LR
     subgraph pkg [pumpwood-deploy-frontend]
+        SEC[PumpwoodFrontEndSecret]
         A[PumpwoodFrontEndMicroservice]
     end
     subgraph core [pumpwood-deploy]
@@ -42,6 +43,7 @@ flowchart LR
         APP[pumpwood-frontend-react]
         LB[load-balancer / Kong]
     end
+    SEC --> B
     A --> B
     B --> S
     B --> APP
@@ -87,7 +89,8 @@ import os
 import simplejson as json
 from dotenv import load_dotenv
 from pumpwood_deploy.deploy import DeployPumpWood
-from pumpwood_deploy_frontend import PumpwoodFrontEndMicroservice
+from pumpwood_deploy_frontend import (
+    PumpwoodFrontEndMicroservice, PumpwoodFrontEndSecret)
 
 with open("secrets/production.json", "r") as file:
     secrets = json.loads(file.read())
@@ -106,11 +109,13 @@ deploy = DeployPumpWood(
 )
 
 deploy.add_microservice(
+    PumpwoodFrontEndSecret(
+        microservice_password=secrets["microservice--frontend"]))
+deploy.add_microservice(
     PumpwoodFrontEndMicroservice(
         version=os.getenv("PUMPWOOD_FRONTEND"),
         gateway_public_ip="https://pumpwood.example.com",
         repository="my-registry.example.com",
-        microservice_password=secrets["microservice--frontend"],
         debug="FALSE",
     ))
 
@@ -158,7 +163,8 @@ from pumpwood_deploy.microservices.frontend.deploy import (
     PumpwoodFrontEndMicroservice)
 
 # After
-from pumpwood_deploy_frontend import PumpwoodFrontEndMicroservice
+from pumpwood_deploy_frontend import (
+    PumpwoodFrontEndMicroservice, PumpwoodFrontEndSecret)
 ```
 
 ---
